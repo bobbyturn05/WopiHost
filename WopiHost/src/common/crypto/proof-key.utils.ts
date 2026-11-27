@@ -1,7 +1,7 @@
 import { createPublicKey, verify, type JsonWebKey } from 'crypto';
 import { InternalServerErrorException } from '@nestjs/common';
 import type { Request } from 'express';
-import type { OfficeProofKey } from '../../discovery/discovery.service';
+import type { OfficeProofKey } from '../../discovery/discovery.types';
 
 const DOTNET_UNIX_EPOCH_TICKS = 621355968000000000n;
 const TICKS_PER_MILLISECOND = 10000n;

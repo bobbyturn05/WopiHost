@@ -1,18 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DiscoveryService } = require('../dist/discovery/discovery.service');
+const { XMLParser } = require('fast-xml-parser');
+const { getActionUrl, isDiscoveryReady, parseDiscovery } = require('../dist/discovery/discovery.utils');
 
-function createDiscoveryService() {
-  const config = {
-    getOrThrow(name) {
-      return {
-        'office.discoveryUrl': 'https://discovery.example.test/hosting/discovery',
-        'office.discoveryZone': 'external-https',
-        'office.allowedOrigins': ['https://office.example.test'],
-      }[name];
-    },
-  };
-  return new DiscoveryService({}, config);
+function readDiscovery(xml) {
+  const parser = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: '',
+    parseAttributeValue: false,
+  });
+  return parseDiscovery(xml, 'external-https', parser);
 }
 
 const discoveryXml = `
@@ -33,21 +30,20 @@ const discoveryXml = `
 </wopi-discovery>`;
 
 test('discovery selects the configured zone and prefers embedview', () => {
-  const service = createDiscoveryService();
-  service.parseDiscovery(discoveryXml);
+  const state = readDiscovery(discoveryXml);
+  const allowedOrigins = new Set(['https://office.example.test']);
 
-  assert.equal(service.isReady, true);
-  assert.equal(service.getActionUrl('PPTX', 'view'), 'https://office.example.test/embed?');
-  assert.equal(service.getActionUrl('.pptx', 'edit'), 'https://office.example.test/edit?');
-  assert.equal(service.getProofKeys().old.modulus, 'old-key');
+  assert.equal(isDiscoveryReady(state), true);
+  assert.equal(getActionUrl(state, allowedOrigins, 'PPTX', 'view'), 'https://office.example.test/embed?');
+  assert.equal(getActionUrl(state, allowedOrigins, '.pptx', 'edit'), 'https://office.example.test/edit?');
+  assert.equal(state.oldProofKey.modulus, 'old-key');
 });
 
 test('discovery rejects an action outside the configured trusted origins', () => {
-  const service = createDiscoveryService();
-  service.parseDiscovery(discoveryXml.replaceAll('https://office.example.test/embed?', 'https://attacker.example.test/embed?'));
+  const state = readDiscovery(discoveryXml.replaceAll('https://office.example.test/embed?', 'https://attacker.example.test/embed?'));
 
   assert.throws(
-    () => service.getActionUrl('pptx', 'view'),
+    () => getActionUrl(state, new Set(['https://office.example.test']), 'pptx', 'view'),
     /untrusted action URL/,
   );
 });

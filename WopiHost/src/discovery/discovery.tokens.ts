@@ -1,0 +1,3 @@
+export const DISCOVERY_OPTIONS = Symbol('DISCOVERY_OPTIONS');
+export const DISCOVERY_PARSER = Symbol('DISCOVERY_PARSER');
+export const DISCOVERY_LOGGER = Symbol('DISCOVERY_LOGGER');
