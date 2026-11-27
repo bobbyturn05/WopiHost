@@ -15,6 +15,8 @@ The internal endpoint must be protected by the service token **and** restricted 
 
 The main backend calls `POST /internal/presign` with `{ bucket, key, userId, mode }` and receives a one-use launch URL. The WOPI host resolves the object to a persistent internal `fileId`; the backend does not supply or need to know that ID. When authorization is withdrawn, it calls `POST /internal/sessions/revoke` with `{ bucket, key, userId }`. Omit `userId` to revoke every launch/access token for that object. Both requests require the `X-Internal-Service-Token` header.
 
+For the code-level request flow, MongoDB state, WOPI-to-MinIO save behavior, security boundaries, and source map, see [Code architecture](docs/code-architecture.md).
+
 ## Configuration
 
 Copy `.env.example` to `.env` and configure:
@@ -22,7 +24,7 @@ Copy `.env.example` to `.env` and configure:
 - `PUBLIC_WOPI_ORIGIN`: externally reachable HTTPS origin of this WOPI host. It must be the same origin Office uses when calling the WOPI endpoints.
 - `LAUNCH_TOKEN_TTL_SECONDS`: one-use launch-token lifetime in seconds (default 120; allowed range 30–600).
 - `WOPI_ACCESS_TOKEN_TTL_SECONDS`: WOPI session token lifetime in seconds (default 28,800 / 8 hours; configurable up to 24 hours). Use the session-revocation endpoint when backend authorization is withdrawn.
-- `MAX_FILE_SIZE_BYTES` and `WOPI_MAX_CONCURRENT_UPLOADS`: per-document body limit and concurrent upload limit per pod.
+- `MAX_FILE_SIZE_BYTES`: maximum WOPI document body size. `WOPI_MAX_CONCURRENT_UPLOADS` is accepted by configuration but is not currently enforced by the request path; see [Code architecture](docs/code-architecture.md).
 - `WOPI_OPERATION_LEASE_TTL_SECONDS`: MongoDB operation lease duration (default 120 seconds; the service renews it while an operation is active).
 - MongoDB's `wopi_file_identities` collection is the durable mapping between an opaque WOPI file ID and its current MinIO bucket/key. Back up this collection with the document metadata; losing it changes file identities.
 - `OFFICE_DISCOVERY_URL`: the discovery XML endpoint for the Office Online / Microsoft 365 deployment in use. For an on-premises Office Online Server deployment, use that deployment's discovery URL rather than the Microsoft 365 default.
@@ -198,7 +200,7 @@ Use Node.js 20.6 or newer for the `AbortSignal.timeout()` and `AbortSignal.any()
 
 ### Upload resource limits
 
-`MAX_FILE_SIZE_BYTES` limits a single WOPI `PutFile` body. `WOPI_MAX_CONCURRENT_UPLOADS` limits concurrent PutFile requests per pod; excess requests receive HTTP 503 with `Retry-After`. These are per-replica limits, not a cluster-wide quota. Tune them against the pod memory limit and expected document sizes.
+`MAX_FILE_SIZE_BYTES` limits a single WOPI `PutFile` body. `WOPI_MAX_CONCURRENT_UPLOADS` is currently accepted by configuration but is not enforced by the request path, so it does not cap simultaneous requests or return 503 when a concurrency threshold is reached. Account for concurrent request memory use in pod sizing until a limiter is implemented.
 
 ### Container and OpenShift
 
