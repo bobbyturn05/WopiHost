@@ -35,7 +35,7 @@ function createService() {
       return { deletedCount: matchesQuery.length };
     },
   };
-  return { service: new TokensService(model), records };
+  return { service: new TokensService(model, { now: () => new Date() }), records };
 }
 
 test('launch tokens are stored hashed and can only be consumed once', async () => {

@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'crypto';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, PayloadTooLargeException, PreconditionFailedException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, PayloadTooLargeException, PreconditionFailedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { WopiAccessContext } from './interfaces/wopi-access-context.interface';
 import { LocksService } from '../locks/locks.service';
 import { MinioService } from '../storage/minio.service';
 import type { MinioObjectMetadata } from '../storage/minio.service';
 import type { CheckFileInfo } from './interfaces/check-file-info.interface';
+import { getLockTtlMs, getWopiVersion, toWopiIdentity } from './wopi.utils';
 
 @Injectable()
 export class WopiService {
@@ -23,9 +24,9 @@ export class WopiService {
 
     return {
       BaseFileName: metadata.filename,
-      OwnerId: this.toWopiIdentity(metadata.ownerId || access.fileId),
+      OwnerId: toWopiIdentity(metadata.ownerId || access.fileId),
       Size: metadata.size,
-      Version: this.getVersion(metadata),
+      Version: getWopiVersion(metadata),
       UserId: access.userId,
       ...(metadata.lastModified ? { LastModifiedTime: metadata.lastModified.toISOString() } : {}),
       UserCanWrite: access.mode === 'edit',
@@ -46,7 +47,7 @@ export class WopiService {
     }
     const versionId = metadata.versionId && metadata.versionId !== 'null' ? metadata.versionId : undefined;
     const stream = await this.minioService.getObject(access.bucket, access.key, versionId, metadata.etag);
-    return { stream, size: metadata.size, version: this.getVersion(metadata) };
+    return { stream, size: metadata.size, version: getWopiVersion(metadata) };
   }
 
   async putFile(access: WopiAccessContext, content: Buffer, lockId?: string) {
@@ -59,7 +60,7 @@ export class WopiService {
 
       const contentHash = createHash('sha256').update(content).digest('hex');
       if (currentMetadata.metadata?.['wopi-content-sha256'] === contentHash) {
-        const version = this.getVersion(currentMetadata);
+        const version = getWopiVersion(currentMetadata);
         this.logger.log(JSON.stringify({ event: 'wopi.file.save_reconciled', fileId: access.fileId, userId: access.userId, version, size: content.length }));
         return { Version: version };
       }
@@ -109,13 +110,13 @@ export class WopiService {
   async lock(access: WopiAccessContext, lockId: string, lockExpirationTimeoutSeconds?: number): Promise<void> {
     this.assertCanWrite(access);
     await this.assertDocumentExists(access);
-    await this.locksService.lock(access.fileId, access.bucket, access.key, lockId, this.getLockTtlMs(lockExpirationTimeoutSeconds));
+    await this.locksService.lock(access.fileId, access.bucket, access.key, lockId, getLockTtlMs(lockExpirationTimeoutSeconds, this.config.getOrThrow<number>('wopi.lockTtlSeconds')));
   }
 
   async refreshLock(access: WopiAccessContext, lockId: string, lockExpirationTimeoutSeconds?: number): Promise<void> {
     this.assertCanWrite(access);
     await this.assertDocumentExists(access);
-    await this.locksService.refresh(access.fileId, access.bucket, access.key, lockId, this.getLockTtlMs(lockExpirationTimeoutSeconds));
+    await this.locksService.refresh(access.fileId, access.bucket, access.key, lockId, getLockTtlMs(lockExpirationTimeoutSeconds, this.config.getOrThrow<number>('wopi.lockTtlSeconds')));
   }
 
   async unlock(access: WopiAccessContext, lockId: string): Promise<void> {
@@ -132,7 +133,7 @@ export class WopiService {
   async unlockAndRelock(access: WopiAccessContext, oldLockId: string, newLockId: string, lockExpirationTimeoutSeconds?: number): Promise<void> {
     this.assertCanWrite(access);
     await this.assertDocumentExists(access);
-    await this.locksService.replaceLock(access.fileId, access.bucket, access.key, oldLockId, newLockId, this.getLockTtlMs(lockExpirationTimeoutSeconds));
+    await this.locksService.replaceLock(access.fileId, access.bucket, access.key, oldLockId, newLockId, getLockTtlMs(lockExpirationTimeoutSeconds, this.config.getOrThrow<number>('wopi.lockTtlSeconds')));
   }
 
   private async findCommittedRevision(bucket: string, key: string, revision: string): Promise<string | undefined> {
@@ -147,26 +148,6 @@ export class WopiService {
 
   private async assertDocumentExists(access: WopiAccessContext): Promise<void> {
     await this.minioService.statObject(access.bucket, access.key);
-  }
-
-  private toWopiIdentity(userId: string): string {
-    return createHash('sha256').update(userId, 'utf8').digest('hex');
-  }
-
-  private getVersion(metadata: MinioObjectMetadata): string {
-    return (metadata.versionId && metadata.versionId !== 'null' ? metadata.versionId : undefined)
-      ?? metadata.metadata?.['wopi-revision']
-      ?? metadata.etag
-      ?? metadata.lastModified?.toISOString()
-      ?? '0';
-  }
-
-  private getLockTtlMs(lockExpirationTimeoutSeconds?: number): number {
-    const seconds = lockExpirationTimeoutSeconds ?? this.config.getOrThrow<number>('wopi.lockTtlSeconds');
-    if (!Number.isInteger(seconds) || seconds < 60 || seconds > 3600) {
-      throw new BadRequestException('X-WOPI-LockExpirationTimeout must be between 60 and 3600 seconds');
-    }
-    return seconds * 1000;
   }
 
   private assertFileSize(size: number): void {

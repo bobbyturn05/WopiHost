@@ -10,6 +10,7 @@ import { MinioService } from '../storage/minio.service';
 import { TokensService } from '../tokens/tokens.service';
 import { PresignRequestDto } from './dto/presign-request.dto';
 import { FileIdentitiesService } from '../file-identities/file-identities.service';
+import { Clock } from '../common/time/clock';
 
 @Injectable()
 export class PresignService {
@@ -20,6 +21,7 @@ export class PresignService {
     private readonly tokensService: TokensService,
     private readonly identities: FileIdentitiesService,
     private readonly config: ConfigService,
+    private readonly clock: Clock,
   ) {}
 
   async create(dto: PresignRequestDto) {
@@ -45,7 +47,7 @@ export class PresignService {
 
     const identity = await this.identities.getOrCreate(dto.bucket, dto.key);
     const expiresAt = new Date(
-      Date.now() + this.config.getOrThrow<number>('tokens.launchTtlSeconds') * 1000,
+      this.clock.now().getTime() + this.config.getOrThrow<number>('tokens.launchTtlSeconds') * 1000,
     );
     const token = await this.tokensService.create({
       kind: 'launch',

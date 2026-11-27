@@ -43,7 +43,7 @@ function createService({ consumeFails = false } = {}) {
       }[name];
     },
   };
-  return { service: new LaunchService(tokens, discovery, minio, identities, config), calls };
+  return { service: new LaunchService(tokens, discovery, minio, identities, config, { now: () => new Date() }), calls };
 }
 
 test('launch creates an escaped Office form and consumes the launch token once', async () => {

@@ -4,6 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { WopiOperationLease } from './schemas/operation-lease.schema';
 import { WOPI_OPERATION_LEASE_TTL_MS } from './consts';
+import { Clock } from '../common/time/clock';
 
 type AssertLease = () => Promise<void>;
 type DocumentOperation<T> = (assertLease: AssertLease, signal: AbortSignal) => Promise<T>;
@@ -15,6 +16,7 @@ export class OperationLeaseService {
     private readonly leaseModel: Model<WopiOperationLease>,
     @Inject(WOPI_OPERATION_LEASE_TTL_MS)
     private readonly leaseTtlMs: number,
+    private readonly clock: Clock,
   ) {}
 
   async run<T>(fileId: string, operation: DocumentOperation<T>): Promise<T> {
@@ -29,7 +31,7 @@ export class OperationLeaseService {
       heartbeatRunning = true;
       try {
         const result = await this.leaseModel.updateOne(
-          { fileId, ownerToken, expiresAt: { $gt: new Date() } },
+          { fileId, ownerToken, expiresAt: { $gt: this.clock.now() } },
           { $set: { expiresAt: this.expiration() } },
         );
         if (result.matchedCount !== 1) {
@@ -52,7 +54,7 @@ export class OperationLeaseService {
 
       try {
         const result = await this.leaseModel.updateOne(
-          { fileId, ownerToken, expiresAt: { $gt: new Date() } },
+          { fileId, ownerToken, expiresAt: { $gt: this.clock.now() } },
           { $set: { expiresAt: this.expiration() } },
         );
         if (result.matchedCount !== 1) {
@@ -79,7 +81,7 @@ export class OperationLeaseService {
   }
 
   private async acquire(fileId: string, ownerToken: string): Promise<void> {
-    const now = new Date();
+    const now = this.clock.now();
     try {
       const lease = await this.leaseModel.findOneAndUpdate(
         {
@@ -111,6 +113,6 @@ export class OperationLeaseService {
   }
 
   private expiration(): Date {
-    return new Date(Date.now() + this.leaseTtlMs);
+    return new Date(this.clock.now().getTime() + this.leaseTtlMs);
   }
 }

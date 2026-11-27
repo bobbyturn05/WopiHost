@@ -41,7 +41,7 @@ function createService(current, old) {
     refresh: async () => undefined,
   };
   const config = { getOrThrow: () => 'https://wopi.example.test' };
-  return new ProofKeyService(discovery, config);
+  return new ProofKeyService(discovery, config, { now: () => new Date() });
 }
 
 function createRequest(token, timestamp, proof, proofOld) {

@@ -8,9 +8,10 @@ import { SessionRevocationController } from './session-revocation.controller';
 import { FileIdentitiesModule } from '../file-identities/file-identities.module';
 import { FileIdentityController } from '../file-identities/file-identity.controller';
 import { LocksModule } from '../locks/locks.module';
+import { ClockModule } from '../common/time/clock';
 
 @Module({
-  imports: [StorageModule, TokensModule, FileIdentitiesModule, LocksModule],
+  imports: [StorageModule, TokensModule, FileIdentitiesModule, LocksModule, ClockModule],
   controllers: [PresignController, SessionRevocationController, FileIdentityController],
   providers: [PresignService, InternalAuthGuard],
 })

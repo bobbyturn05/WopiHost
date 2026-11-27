@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { LocksService } = require('../dist/locks/locks.service');
+const { parseLockExpirationTimeout } = require('../dist/wopi/wopi.utils');
+
+const clock = { now: () => new Date() };
 
 function createService(currentLock = null) {
   return new LocksService(
@@ -8,6 +11,7 @@ function createService(currentLock = null) {
     30_000,
     {},
     { async findByFileId() { return { fileId: 'file-id', bucket: 'documents', key: 'test.pptx' }; } },
+    clock,
   );
 }
 
@@ -48,7 +52,7 @@ test('Lock honors the requested extended lock expiration timeout', async () => {
   const operationLease = {
     run: async (_fileId, operation) => operation(async () => undefined),
   };
-  const service = new LocksService(lockModel, 180_000, operationLease, { async findByFileId() { return { fileId: 'file-id', bucket: 'documents', key: 'test.pptx' }; } });
+  const service = new LocksService(lockModel, 180_000, operationLease, { async findByFileId() { return { fileId: 'file-id', bucket: 'documents', key: 'test.pptx' }; } }, clock);
   const startedAt = Date.now();
 
   await service.lock('file-id', 'documents', 'test.pptx', 'lock-1', 360_000);
@@ -66,22 +70,19 @@ test('PutFile verifies the active lock without extending its expiration', async 
       return { matchedCount: 1 };
     },
   };
-  const service = new LocksService(lockModel, 180_000, {}, { async findByFileId() { return { fileId: 'file-id', bucket: 'documents', key: 'test.pptx' }; } });
+  const service = new LocksService(lockModel, 180_000, {}, { async findByFileId() { return { fileId: 'file-id', bucket: 'documents', key: 'test.pptx' }; } }, clock);
 
   await service.assertPutFileLock('file-id', 'documents', 'test.pptx', 'active-lock', 100);
   assert.equal(updates, 0);
 });
 
 test('LockExpirationTimeout accepts the WOPI range and rejects invalid values', () => {
-  const { WopiController } = require('../dist/wopi/wopi.controller');
-  const controller = new WopiController({}, {});
-
-  assert.equal(controller.parseLockExpirationTimeout(undefined), undefined);
-  assert.equal(controller.parseLockExpirationTimeout('60'), 60);
-  assert.equal(controller.parseLockExpirationTimeout('3600'), 3600);
-  assert.throws(() => controller.parseLockExpirationTimeout('59'), (error) => error.getStatus() === 400);
-  assert.throws(() => controller.parseLockExpirationTimeout('3601'), (error) => error.getStatus() === 400);
-  assert.throws(() => controller.parseLockExpirationTimeout('60s'), (error) => error.getStatus() === 400);
+  assert.equal(parseLockExpirationTimeout(undefined), undefined);
+  assert.equal(parseLockExpirationTimeout('60'), 60);
+  assert.equal(parseLockExpirationTimeout('3600'), 3600);
+  assert.throws(() => parseLockExpirationTimeout('59'), (error) => error.getStatus() === 400);
+  assert.throws(() => parseLockExpirationTimeout('3601'), (error) => error.getStatus() === 400);
+  assert.throws(() => parseLockExpirationTimeout('60s'), (error) => error.getStatus() === 400);
 });
 
 
@@ -91,6 +92,7 @@ test('PutFile rejects a stale WOPI session after the document location changes',
     30_000,
     {},
     { async findByFileId() { return { fileId: 'file-id', bucket: 'archive', key: 'renamed.pptx' }; } },
+    clock,
   );
   await assert.rejects(
     () => service.assertPutFileLock('file-id', 'documents', 'old.pptx', undefined, 0),

@@ -39,8 +39,9 @@ function createLeaseModel() {
 
 test('document operations are serialized across service instances', async () => {
   const model = createLeaseModel();
-  const firstHost = new OperationLeaseService(model, 120_000);
-  const secondHost = new OperationLeaseService(model, 120_000);
+  const clock = { now: () => new Date() };
+  const firstHost = new OperationLeaseService(model, 120_000, clock);
+  const secondHost = new OperationLeaseService(model, 120_000, clock);
   let release;
   const waiting = new Promise((resolve) => { release = resolve; });
   const firstOperation = firstHost.run('file-id-1', async () => waiting);
@@ -58,7 +59,7 @@ test('document operations are serialized across service instances', async () => 
 
 test('an operation cannot continue after its lease has been replaced', async () => {
   const model = createLeaseModel();
-  const service = new OperationLeaseService(model, 120_000);
+  const service = new OperationLeaseService(model, 120_000, { now: () => new Date() });
   await assert.rejects(
     () => service.run('file-id-1', async (assertLease) => {
       const record = model.records.get('file-id-1');
@@ -71,7 +72,7 @@ test('an operation cannot continue after its lease has been replaced', async () 
 
 test('lease loss aborts the operation signal', async () => {
   const model = createLeaseModel();
-  const service = new OperationLeaseService(model, 3000);
+  const service = new OperationLeaseService(model, 3000, { now: () => new Date() });
   let observedAbort = false;
 
   await service.run('file-id-1', async (_assertLease, signal) => {

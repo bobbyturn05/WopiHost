@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Controller,
   Get,
   Headers,
@@ -13,6 +12,7 @@ import type { Request, Response } from 'express';
 import { WopiExceptionFilter } from '../common/filters/wopi-exception.filter';
 import { WopiAuthService } from './wopi-auth.service';
 import { WopiService } from './wopi.service';
+import { parseLockExpirationTimeout } from './wopi.utils';
 
 @Controller('wopi/files/:fileId')
 @UseFilters(WopiExceptionFilter)
@@ -100,7 +100,7 @@ export class WopiController {
     const access = await this.authService.authorize(request, fileId);
     const operation = override?.toUpperCase();
     const lockExpirationTimeout = operation === 'LOCK' || operation === 'REFRESH_LOCK'
-      ? this.parseLockExpirationTimeout(lockExpirationTimeoutHeader)
+      ? parseLockExpirationTimeout(lockExpirationTimeoutHeader)
       : undefined;
 
     if (operation === 'GET_LOCK') {
@@ -120,17 +120,5 @@ export class WopiController {
     if (!execute) return response.status(501).send('Unsupported WOPI override');
     await execute();
     return response.status(200).end();
-  }
-
-  private parseLockExpirationTimeout(value?: string): number | undefined {
-    if (value === undefined) return undefined;
-    if (!/^\d+$/.test(value)) {
-      throw new BadRequestException('Invalid X-WOPI-LockExpirationTimeout');
-    }
-    const seconds = Number(value);
-    if (!Number.isSafeInteger(seconds) || seconds < 60 || seconds > 3600) {
-      throw new BadRequestException('X-WOPI-LockExpirationTimeout must be between 60 and 3600 seconds');
-    }
-    return seconds;
   }
 }

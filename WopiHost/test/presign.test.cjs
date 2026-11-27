@@ -35,7 +35,7 @@ function createService({ size = 100, allowedBuckets = ['documents'] } = {}) {
       }[name];
     },
   };
-  return { service: new PresignService(minio, tokens, identities, config), calls };
+  return { service: new PresignService(minio, tokens, identities, config, { now: () => new Date() }), calls };
 }
 
 test('presign validates bucket access and versioning before creating a launch token', async () => {

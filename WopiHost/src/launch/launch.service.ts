@@ -1,11 +1,12 @@
 import { randomBytes } from 'crypto';
 import { Injectable, PayloadTooLargeException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { extname } from 'path';
 import { FileIdentitiesService } from '../file-identities/file-identities.service';
 import { DiscoveryService } from '../discovery/discovery.service';
 import { MinioService } from '../storage/minio.service';
 import { TokensService } from '../tokens/tokens.service';
+import { escapeHtml, getFileExtension, getForwardedWdParameters } from './launch.utils';
+import { Clock } from '../common/time/clock';
 
 @Injectable()
 export class LaunchService {
@@ -15,6 +16,7 @@ export class LaunchService {
     private readonly minioService: MinioService,
     private readonly identities: FileIdentitiesService,
     private readonly config: ConfigService,
+    private readonly clock: Clock,
   ) {}
 
   async createOfficeLaunch(launchToken: string, query: Record<string, unknown> = {}) {
@@ -26,14 +28,12 @@ export class LaunchService {
       throw new PayloadTooLargeException('Document exceeds the configured WOPI file-size limit');
     }
     const fileId = launch.fileId;
-    const extension = extname(metadata.filename).replace(/^\./, '');
+    const extension = getFileExtension(metadata.filename);
     const actionUrl = new URL(this.discoveryService.getActionUrl(extension, launch.mode));
-    const forwardedWdParameters = Object.entries(query)
-      .filter(([name, value]) => /^wd[A-Za-z0-9_]*$/i.test(name) && (typeof value === 'string' || Array.isArray(value)))
-      .flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).filter((item): item is string => typeof item === 'string').map((item) => [name, item] as const));
+    const forwardedWdParameters = getForwardedWdParameters(query);
     forwardedWdParameters.forEach(([name, value]) => actionUrl.searchParams.append(name, value));
     const accessTokenExpiresAt = new Date(
-      Date.now() + this.config.getOrThrow<number>('tokens.accessTtlSeconds') * 1000,
+      this.clock.now().getTime() + this.config.getOrThrow<number>('tokens.accessTtlSeconds') * 1000,
     );
     const accessToken = await this.tokensService.create({
       kind: 'access',
@@ -61,7 +61,7 @@ export class LaunchService {
     const actionOrigin = actionUrl.origin;
     const inputs = Object.entries(formFields)
       .map(([name, value]) =>
-        `<input type="hidden" name="${this.escapeHtml(name)}" value="${this.escapeHtml(value)}">`,
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
       )
       .join('\n');
 
@@ -76,7 +76,7 @@ export class LaunchService {
   <title>Opening document</title>
 </head>
 <body>
-  <form id="office-launch" action="${this.escapeHtml(actionUrl.toString())}" method="post">
+  <form id="office-launch" action="${escapeHtml(actionUrl.toString())}" method="post">
     ${inputs}
     <noscript><button type="submit">Open document</button></noscript>
   </form>
@@ -92,14 +92,5 @@ export class LaunchService {
 </body>
 </html>`,
     };
-  }
-
-  private escapeHtml(value: string): string {
-    return value
-      .replace(/&/g, '&amp;')
-      .replace(/"/g, '&quot;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/'/g, '&#39;');
   }
 }

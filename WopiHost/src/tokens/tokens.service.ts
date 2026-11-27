@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { generateToken, hashToken } from '../common/crypto/token.util';
 import { Token, TokenDocument } from './schemas/token.schema';
+import { Clock } from '../common/time/clock';
 
 export interface CreateTokenInput {
   kind: 'launch' | 'access';
@@ -17,6 +18,7 @@ export class TokensService {
   constructor(
     @InjectModel(Token.name)
     private readonly tokenModel: Model<Token>,
+    private readonly clock: Clock,
   ) {}
 
   async create(input: CreateTokenInput): Promise<string> {
@@ -35,7 +37,7 @@ export class TokensService {
     const token = await this.tokenModel.findOne({
       kind: 'access',
       tokenHash: hashToken(rawToken),
-      expiresAt: { $gt: new Date() },
+      expiresAt: { $gt: this.clock.now() },
     });
 
     if (!token) {
@@ -50,7 +52,7 @@ export class TokensService {
     const token = await this.tokenModel.findOne({
       kind: 'launch',
       tokenHash: hashToken(rawToken),
-      expiresAt: { $gt: new Date() },
+      expiresAt: { $gt: this.clock.now() },
     });
 
     if (!token) {
@@ -65,7 +67,7 @@ export class TokensService {
     const token = await this.tokenModel.findOneAndDelete({
       kind: 'launch',
       tokenHash: hashToken(rawToken),
-      expiresAt: { $gt: new Date() },
+      expiresAt: { $gt: this.clock.now() },
     });
 
     if (!token) {
